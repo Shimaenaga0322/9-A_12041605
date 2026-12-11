@@ -17,6 +17,7 @@ function createEnemy(x, vx, type = "normal", startY = null) {
     vx: vx,
     vy: 0,
 
+    grounded: false,
     type: type,
 
     // ジャンプ敵
@@ -165,6 +166,135 @@ function startSpiralAttack(enemy) {
 
 
 // ========================================
+// 敵が画面内にいるか判定
+// ========================================
+
+function isEnemyOnScreen(enemy) {
+
+  const screenLeft = camera.x;
+  const screenRight = camera.x + canvas.width;
+
+  return (
+    enemy.x + enemy.w > screenLeft &&
+    enemy.x < screenRight
+  );
+}
+// ========================================
+// 敵の地形との衝突処理
+// ========================================
+
+// 左右移動と壁の反射
+function moveEnemyX(enemy, dt) {
+
+  const previousX = enemy.x;
+  enemy.x += enemy.vx * dt;
+
+  for (const block of blocksOf()) {
+
+    // 上下に重なっていなければ無視
+    const overlapY =
+      enemy.y < block.y + block.h &&
+      enemy.y + enemy.h > block.y;
+
+    if (!overlapY) continue;
+
+    // ブロックと重なったら反射
+    const overlapX =
+      enemy.x < block.x + block.w &&
+      enemy.x + enemy.w > block.x;
+
+    if (overlapX) {
+
+      if (enemy.vx > 0 && previousX + enemy.w <= block.x) {
+        enemy.x = block.x - enemy.w;
+      }
+      else if (enemy.vx < 0 && previousX >= block.x + block.w) {
+        enemy.x = block.x + block.w;
+      }
+      else {
+        enemy.x = previousX;
+      }
+
+      enemy.vx *= -1;
+    }
+  }
+
+  // ステージの左右端でも反射
+  if (enemy.x < 0) {
+    enemy.x = 0;
+    enemy.vx = Math.abs(enemy.vx);
+  }
+
+  if (enemy.x + enemy.w > STAGE_W) {
+    enemy.x = STAGE_W - enemy.w;
+    enemy.vx = -Math.abs(enemy.vx);
+  }
+}
+
+
+// 上下移動と床・足場の判定
+function moveEnemyY(enemy, dt) {
+
+  const previousY = enemy.y;
+
+  // 重力
+  enemy.vy += GRAVITY * dt;
+
+  // 落下・上昇
+  enemy.y += enemy.vy * dt;
+
+  enemy.grounded = false;
+
+  for (const block of blocksOf()) {
+
+    const overlapX =
+      enemy.x < block.x + block.w &&
+      enemy.x + enemy.w > block.x;
+
+    if (!overlapX) continue;
+
+    const overlapY =
+      enemy.y < block.y + block.h &&
+      enemy.y + enemy.h > block.y;
+
+    if (!overlapY) continue;
+
+    // 下方向に移動して床に着地
+    if (
+      enemy.vy >= 0 &&
+      previousY + enemy.h <= block.y + 4
+    ) {
+      enemy.y = block.y - enemy.h;
+      enemy.vy = 0;
+      enemy.grounded = true;
+    }
+
+    // 上方向に移動して天井に衝突
+    else if (
+      enemy.vy < 0 &&
+      previousY >= block.y + block.h - 4
+    ) {
+      enemy.y = block.y + block.h;
+      enemy.vy = 0;
+    }
+  }
+}
+
+
+// 地面を歩く敵の移動
+function moveGroundEnemy(enemy, dt) {
+
+  moveEnemyX(enemy, dt);
+  moveEnemyY(enemy, dt);
+}
+
+
+// ========================================
+// 敵の更新処理
+// ========================================
+
+
+// ========================================
 // 敵の更新処理
 // ========================================
 
@@ -178,31 +308,31 @@ function updateEnemies(dt) {
 
     if (enemy.type === "spiral") {
 
-      const groundY = floor.y - enemy.h;
+      // 画面外で攻撃中なら攻撃を中断
+      if (
+        enemy.state !== "walk" &&
+        !isEnemyOnScreen(enemy)
+      ) {
+        enemy.state = "walk";
+        enemy.vy = 0;
+        enemy.grounded = false;
+        enemy.attackTimer = enemy.attackInterval;
+        continue;
+      }
 
-      // --------------------------------
       // 通常移動
-      // --------------------------------
-
       if (enemy.state === "walk") {
 
-        // 地面を歩く
-        enemy.x += enemy.vx * dt;
+        moveGroundEnemy(enemy, dt);
 
-        if (enemy.x < 0) {
-          enemy.x = 0;
-          enemy.vx = -enemy.vx;
+        // 画面内にいるときだけ攻撃タイマーを進める
+        if (
+          isEnemyOnScreen(enemy) &&
+          enemy.grounded
+        ) {
+          enemy.attackTimer -= dt;
         }
 
-        if (enemy.x + enemy.w > canvas.width) {
-          enemy.x = canvas.width - enemy.w;
-          enemy.vx = -enemy.vx;
-        }
-
-        // 攻撃までの時間
-        enemy.attackTimer -= dt;
-
-        // プレイヤーとのX座標の距離
         const enemyCenterX = enemy.x + enemy.w / 2;
         const playerCenterX = player.x + player.w / 2;
 
@@ -210,22 +340,18 @@ function updateEnemies(dt) {
           enemyCenterX - playerCenterX
         );
 
-        // 100px以上離れていたら攻撃
+        // 画面内にいる場合だけ攻撃開始
         if (
+          isEnemyOnScreen(enemy) &&
           distanceX >= 100 &&
-          enemy.attackTimer <= 0
+          enemy.attackTimer <= 0 &&
+          enemy.grounded
         ) {
-
           startSpiralAttack(enemy);
-
         }
-
       }
 
-      // --------------------------------
       // 上昇
-      // --------------------------------
-
       else if (enemy.state === "rise") {
 
         enemy.spiralRiseTimer += dt;
@@ -235,74 +361,53 @@ function updateEnemies(dt) {
           1
         );
 
-        // 地面から上昇
         enemy.y =
           enemy.spiralStartY -
           enemy.spiralRiseHeight * t;
 
-        // 上昇終了
         if (t >= 1) {
-
           enemy.spiralTimer = 0;
-
           enemy.state = "spiral";
-
         }
-
       }
 
-      // --------------------------------
-      // 4周しながら螺旋降下
-      // --------------------------------
-
+      // 螺旋降下
       else if (enemy.state === "spiral") {
 
         enemy.spiralTimer += dt;
 
-        // 進行度 0～1
         const progress = Math.min(
           enemy.spiralTimer / enemy.spiralDuration,
           1
         );
 
-        // 半径を徐々に小さくする
         const radius =
           enemy.spiralStartRadius * (1 - progress);
 
-        // 4周する角度
         const angle =
           enemy.spiralStartAngle +
-          enemy.spiralDirection *
-          progress * Math.PI * 8;
+          enemy.spiralDirection * progress * Math.PI * 8;
 
-        // X座標
         enemy.x =
           enemy.spiralCenterX +
           Math.cos(angle) * radius -
           enemy.w / 2;
 
-        // Y座標
-        // 上昇した位置から地面まで降りる
         const spiralStartY =
           enemy.spiralStartY -
           enemy.spiralRiseHeight;
 
         enemy.y =
           spiralStartY +
-          (groundY - spiralStartY) * progress;
+          (floor.y - enemy.h - spiralStartY) * progress;
 
-        // 降下終了
         if (progress >= 1) {
 
-          enemy.y = groundY;
-
           enemy.state = "walk";
-
-          // 次の攻撃までの待ち時間
+          enemy.vy = 0;
+          enemy.grounded = false;
           enemy.attackTimer = enemy.attackInterval;
-
         }
-
       }
 
       continue;
@@ -315,35 +420,52 @@ function updateEnemies(dt) {
 
     if (enemy.type === "flyer") {
 
+      // 画面外で攻撃中なら中断
+      if (
+        enemy.state !== "fly" &&
+        !isEnemyOnScreen(enemy)
+      ) {
+        enemy.state = "fly";
+        enemy.attackTimer = enemy.attackInterval;
+        enemy.y = enemy.flyY;
+        continue;
+      }
+
+      // 飛行
       if (enemy.state === "fly") {
 
         enemy.x += enemy.vx * dt;
 
         if (enemy.x < 0) {
           enemy.x = 0;
-          enemy.vx = -enemy.vx;
+          enemy.vx = Math.abs(enemy.vx);
         }
 
-        if (enemy.x + enemy.w > canvas.width) {
-          enemy.x = canvas.width - enemy.w;
-          enemy.vx = -enemy.vx;
+        if (enemy.x + enemy.w > STAGE_W) {
+          enemy.x = STAGE_W - enemy.w;
+          enemy.vx = -Math.abs(enemy.vx);
         }
 
-        enemy.attackTimer -= dt;
+        // 画面内にいるときだけ攻撃タイマーを進める
+        if (isEnemyOnScreen(enemy)) {
+          enemy.attackTimer -= dt;
+        }
 
-        if (enemy.attackTimer <= 0) {
+        if (
+          isEnemyOnScreen(enemy) &&
+          enemy.attackTimer <= 0
+        ) {
 
           enemy.targetX = player.x + player.w / 2;
 
           enemy.targetX = Math.max(
             enemy.w / 2,
-            Math.min(canvas.width - enemy.w / 2, enemy.targetX)
+            Math.min(STAGE_W - enemy.w / 2, enemy.targetX)
           );
 
           enemy.state = "prepare";
           enemy.prepareTimer = enemy.prepareDuration;
         }
-
       }
 
       // 攻撃準備
@@ -357,14 +479,14 @@ function updateEnemies(dt) {
           enemy.startY = enemy.y;
 
           enemy.diveTimer = 0;
-
           enemy.state = "dive";
         }
-
       }
 
       // 急降下
       else if (enemy.state === "dive") {
+
+        const previousY = enemy.y;
 
         enemy.diveTimer += dt;
 
@@ -383,13 +505,31 @@ function updateEnemies(dt) {
         enemy.y =
           enemy.startY + (groundY - enemy.startY) * t * t;
 
-        if (t >= 1) {
+        // 足場に着地したか調べる
+        for (const block of blocksOf()) {
+
+          const overlapX =
+            enemy.x < block.x + block.w &&
+            enemy.x + enemy.w > block.x;
+
+          const crossedTop =
+            previousY + enemy.h <= block.y + 4 &&
+            enemy.y + enemy.h >= block.y;
+
+          if (overlapX && crossedTop) {
+
+            enemy.y = block.y - enemy.h;
+            enemy.state = "return";
+            break;
+          }
+        }
+
+        // 最後まで降下した場合
+        if (t >= 1 && enemy.state === "dive") {
 
           enemy.y = groundY;
           enemy.state = "return";
-
         }
-
       }
 
       // 元の高さに戻る
@@ -400,13 +540,9 @@ function updateEnemies(dt) {
         if (enemy.y <= enemy.flyY) {
 
           enemy.y = enemy.flyY;
-
           enemy.state = "fly";
-
           enemy.attackTimer = enemy.attackInterval;
-
         }
-
       }
 
       continue;
@@ -417,55 +553,25 @@ function updateEnemies(dt) {
     // 通常敵・ジャンプ敵
     // --------------------------------
 
-    enemy.x += enemy.vx * dt;
+    moveEnemyX(enemy, dt);
 
-    if (enemy.x < 0) {
-      enemy.x = 0;
-      enemy.vx = -enemy.vx;
-    }
-
-    if (enemy.x + enemy.w > canvas.width) {
-      enemy.x = canvas.width - enemy.w;
-      enemy.vx = -enemy.vx;
-    }
-
-
-    // ジャンプ敵
     if (enemy.type === "jumper") {
 
-      if (enemy.isGrounded) {
+      if (enemy.grounded) {
 
         enemy.jumpTimer -= dt;
 
         if (enemy.jumpTimer <= 0) {
 
           enemy.vy = -enemy.jumpPower;
-          enemy.isGrounded = false;
-
+          enemy.grounded = false;
         }
-
-      } else {
-
-        enemy.vy += GRAVITY * dt;
-        enemy.y += enemy.vy * dt;
-
-        const groundY = floor.y - enemy.h;
-
-        if (enemy.y >= groundY) {
-
-          enemy.y = groundY;
-          enemy.vy = 0;
-          enemy.isGrounded = true;
-          enemy.jumpTimer = 0.5;
-
-        }
-
       }
-
     }
 
+    // 重力と着地判定
+    moveEnemyY(enemy, dt);
   }
-
 }
 
 
@@ -561,44 +667,89 @@ function drawEnemies() {
 // プレイヤーとの衝突判定
 // ========================================
 
+
+
+
 function collideWithEnemies(prevBottom) {
 
   for (const enemy of enemies) {
 
-    // すでに倒した敵は無視
     if (!enemy.alive) {
       continue;
     }
 
-    // 上から踏んだ場合
-    if (
-      aabb(player, enemy) &&
-      prevBottom <= enemy.y &&
-      player.vy > 0
-    ) {
+    // プレイヤーと敵が重なっているか
+    if (!aabb(player, enemy)) {
+      continue;
+    }
 
+    // 敵の頭付近に踏みつけ判定を広げる
+    const stompRange = 12;
+
+    const isStomping =
+      player.vy > 0 &&
+      prevBottom <= enemy.y + stompRange &&
+      player.y + player.h >= enemy.y;
+
+    // --------------------------------
+    // 上から踏んだ場合
+    // --------------------------------
+
+    if (isStomping) {
+
+      // 敵の中心座標を取得
+      const effectX = enemy.x + enemy.w / 2;
+      const effectY = enemy.y + enemy.h / 2;
+
+      // 撃破エフェクトを発生
+      createDefeatEffect(effectX, effectY);
+
+      // ヒットストップ
+      triggerHitStop(0.05);
+
+      // 敵を倒す
       enemy.alive = false;
 
-      player.vy = -JUMP_SPEED / 2;
+      // プレイヤーを跳ね返す
+player.vy = -JUMP_SPEED / 2;
 
-      score++;
+// ジャンプ回数を最大まで回復
+player.jumpsLeft = MAX_JUMPS;
 
-      // 敵を倒したことを回復システムに通知
-      registerEnemyDefeat();
+// スコア加算
+// コンボ加算
+addCombo();
+
+// スコア加算
+score += combo;
+
+      // ========================================
+// 回復アイテムのドロップ判定
+// ========================================
+
+// 5コンボごとの節目か判定
+const isComboMilestone = combo % 5 === 0;
+
+// 通常20%、節目なら確定ドロップ
+tryDropHealItem(
+  effectX,
+  effectY,
+  isComboMilestone
+);
 
     }
 
+    // --------------------------------
     // 横からぶつかった場合
-    else if (
-      aabb(player, enemy) &&
-      player.hitTimer <= 0
-    ) {
+    // --------------------------------
+
+    else if (player.hitTimer <= 0) {
 
       player.hp -= 1;
 
       player.hitTimer = HIT_TIME;
 
-      applyHealingCharges();
+      
 
     }
 
@@ -606,7 +757,9 @@ function collideWithEnemies(prevBottom) {
 
   // 倒された敵を削除
   enemies = enemies.filter(
-    (enemy) => enemy.alive
+    enemy => enemy.alive
   );
 
 }
+
+

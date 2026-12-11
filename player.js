@@ -64,15 +64,26 @@ const ANIMS = {
 // キー入力
 // ------------------------------
 
+// ------------------------------
+// キー入力
+// ------------------------------
+
 const keys = {};
 
 document.addEventListener("keydown", (e) => {
   keys[e.code] = true;
 
-  if (e.code === "Space" && player.jumpsLeft > 0) {
-    player.vy = -JUMP_SPEED;
-    player.jumpsLeft = player.jumpsLeft - 1;
-  }
+  
+  // 押しっぱなしで勝手に2段ジャンプしないようにする
+  // Wキー または 上矢印でジャンプ
+if (
+  (e.code === "KeyW" || e.code === "ArrowUp") &&
+  !e.repeat &&
+  player.jumpsLeft > 0
+) {
+  player.vy = -JUMP_SPEED;
+  player.jumpsLeft--;
+}
 });
 
 document.addEventListener("keyup", (e) => {
@@ -120,14 +131,35 @@ function resetPlayer() {
 // 床との衝突判定
 // ------------------------------
 
-function collideWithFloor() {
-  if (player.y + player.h > floor.y) {
-    player.y = floor.y - player.h;
-    player.vy = 0;
-    player.isGrounded = true;
-    player.jumpsLeft = MAX_JUMPS;
-  } else {
-    player.isGrounded = false;
+// 横に動いてブロックと重なったら、横だけ戻す
+function collideX() {
+  for (const b of blocksOf()) {
+    if (aabb(player, b)) {
+      if (player.vx > 0) {
+        player.x = b.x - player.w;
+      } else if (player.vx < 0) {
+        player.x = b.x + b.w;
+      }
+    }
+  }
+}
+
+// 縦に動いてブロックと重なったら、縦だけ戻して、速さを決める
+function collideY() {
+  player.isGrounded = false;
+
+  for (const b of blocksOf()) {
+    if (aabb(player, b)) {
+      if (player.vy > 0) {
+        player.y = b.y - player.h;
+        player.vy = 0;
+        player.isGrounded = true;
+        player.jumpsLeft = MAX_JUMPS;
+      } else if (player.vy < 0) {
+        player.y = b.y + b.h;
+        player.vy = 0;
+      }
+    }
   }
 }
 
@@ -158,18 +190,21 @@ function decideState() {
 function updatePlayer(dt) {
 
   // 横の速さをキーで決める
-  player.vx = 0;
+player.vx = 0;
 
-  if (keys["ArrowRight"]) {
-    player.vx = MOVE_SPEED;
-  }
+// 右移動：Dキー または 右矢印
+if (keys["KeyD"] || keys["ArrowRight"]) {
+  player.vx = MOVE_SPEED;
+}
 
-  if (keys["ArrowLeft"]) {
-    player.vx = -MOVE_SPEED;
-  }
+// 左移動：Aキー または 左矢印
+if (keys["KeyA"] || keys["ArrowLeft"]) {
+  player.vx = -MOVE_SPEED;
+}
 
   // 横方向の移動
   player.x = player.x + player.vx * dt;
+  collideX();
 
   // 向き：動いているときだけ変える
   if (player.vx > 0) {
@@ -188,8 +223,10 @@ function updatePlayer(dt) {
   player.vy = player.vy + g * dt;
   player.y = player.y + player.vy * dt;
 
+  collideY();
+
   // 床との衝突判定
-  collideWithFloor();
+  
 
   // 現在の状態を決める
   const newState = decideState();
@@ -209,25 +246,26 @@ function updatePlayer(dt) {
     player.frameTimer = 0;
   }
 
+ 
   // 当たらない時間（タイマー）
   if (player.hitTimer > 0) {
     player.hitTimer = player.hitTimer - dt;
 
-    // マイナスにならないようにする
     if (player.hitTimer < 0) {
       player.hitTimer = 0;
     }
-
-      // 照準の向き：プレイヤーの中心から見たマウスの角度（９-６）
-  // 照準の向きを計算
-const pcx = player.x + player.w / 2;
-const pcy = player.y + player.h / 2;
-
-player.aim = Math.atan2(
-  mouse.y - pcy,
-  mouse.x - pcx
-);
   }
+
+  // 照準の向き：毎フレーム計算する
+  const pcx = player.x + player.w / 2;
+  const pcy = player.y + player.h / 2;
+
+  player.aim = Math.atan2(
+  mouse.y - pcy,
+  mouse.x + camera.x - pcx
+);
+
+  
 }
 
 // ------------------------------
@@ -262,7 +300,7 @@ function drawPlayer() {
   // 半透明を元に戻す
   ctx.globalAlpha = 1;
 
-  // 情報表示
+  /*
   ctx.fillStyle = "white";
   ctx.font = "14px sans-serif";
   ctx.fillText("vy: " + player.vy.toFixed(1), 10, 20);
@@ -270,7 +308,7 @@ function drawPlayer() {
   ctx.fillText("jumpsLeft: " + player.jumpsLeft, 10, 40);
   ctx.fillText("state: " + player.state, 10, 60);
   ctx.fillText("frameIndex: " + player.frameIndex, 10, 80);
-  ctx.fillText("hp = " + player.hp, 10, 100);
+  ctx.fillText("hp = " + player.hp, 10, 100); */
 }
 // 砲身を描く：照準の向きに回して描く（９-６）（★ main.js の draw から呼ばれる）
 function drawCannon() {
