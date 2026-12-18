@@ -89,8 +89,7 @@ function collideWithBars() {
         player.hp = player.hp - 1;
 player.hitTimer = HIT_TIME;
 
-// 貯まっている回復権を使用
-applyHealingCharges();
+
 
 return;
       }

@@ -21,16 +21,38 @@
     <p id="info"></p>
 
     <!-- 読み込む順番：使われる側が先、全体の流れ（main.js）が最後 -->
-    <script src="stage.js"></script>
-    <script src="player.js"></script>
-    <script src="main.js"></script>
-    <script src="firebar.js"></script>
-    <script src="enemy.js"></script>
-    <script src="bullet.js"></script>
-    <script src="chaser.js"></script>
-    <script src="mouse.js"></script>
-    <script src="tools.js"></script>
+    <!-- 基本システム -->
+<script src="stage.js"></script>
+<script src="tools.js"></script>
+<script src="player.js"></script>
+
+<!-- 敵関連 -->
+<script src="enemy.js"></script>
+<script src="enemy_movement.js"></script>
+<script src="enemy_draw.js"></script>
+<script src="enemy_collision.js"></script>
+
+<!-- ギミック・ボス・攻撃 -->
+<script src="firebar.js"></script>
+<script src="wall.js"></script>
+<script src="boss.js"></script>
+<script src="bullet.js"></script>
+<script src="chaser.js"></script>
+<script src="mouse.js"></script>
+
+<!-- ゲーム全体の進行 -->
+ <script src="stage1_data.js"></script>
+<script src="game_flow.js"></script>
+<script src="heal.js"></script>
+<script src="combo.js"></script>
+<script src="effects.js"></script>
+<script src="ui.js"></script>
+<script src="dev_tools.js"></script>
+<script src="main.js"></script>
+    
     
 
   </body>
 </html>
+
+

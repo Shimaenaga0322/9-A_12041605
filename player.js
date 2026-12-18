@@ -1,4 +1,5 @@
 
+
 // プレイヤー：決まった数・今の値・キー・動き・描き方
 
 // ------------------------------
@@ -21,7 +22,8 @@ const STATE_COLORS = {
   idle: "#7ef5e1",
   run: "#06d6a0",
   jump: "#ffd166",
-  fall: "#ef476f"
+  fall: "#ef476f",
+  shoot: "#48cae4"
 };
 
 // ------------------------------
@@ -40,29 +42,34 @@ const player = {
   state: "idle",
   frameIndex: 0,
   frameTimer: 0,
+  shootTimer: 0,
   hp: MAX_HP,
   hitTimer: 0,
-  facing: 1              // ★追加：最初は右向き
+  facing: 1
 };
 
-// コマを並べた画像（1コマ 32×32）
+// 通常アニメーション画像
 const playerImg = new Image();
-playerImg.src = "7-3_bird.png";
+playerImg.src = "player.png";
+
+// 射撃アニメーション画像
+const playerShootImg = new Image();
+playerShootImg.src = "player_shoot.png";
 
 const FRAME_SIZE = 32;
+const SHOOT_FRAME_SIZE = 64;
 const FRAME_TIME = 0.12;
 
-// 状態ごとに、画像の何段目を使うか（row）と、コマの数（count）
+// 状態ごとのアニメーション設定
 const ANIMS = {
-  idle: { row: 0, count: 2 },
-  run:  { row: 1, count: 4 },
-  jump: { row: 2, count: 2 },
-  fall: { row: 3, count: 2 },
-};
+  idle: { row: 0, count: 2, frameSize: FRAME_SIZE },
+  run:  { row: 1, count: 4, frameSize: FRAME_SIZE },
+  jump: { row: 2, count: 2, frameSize: FRAME_SIZE },
+  fall: { row: 3, count: 2, frameSize: FRAME_SIZE },
 
-// ------------------------------
-// キー入力
-// ------------------------------
+  // 射撃画像は64×64のコマが4つ
+  shoot: { row: 0, count: 4, frameSize: SHOOT_FRAME_SIZE }
+};
 
 // ------------------------------
 // キー入力
@@ -73,17 +80,15 @@ const keys = {};
 document.addEventListener("keydown", (e) => {
   keys[e.code] = true;
 
-  
-  // 押しっぱなしで勝手に2段ジャンプしないようにする
   // Wキー または 上矢印でジャンプ
-if (
-  (e.code === "KeyW" || e.code === "ArrowUp") &&
-  !e.repeat &&
-  player.jumpsLeft > 0
-) {
-  player.vy = -JUMP_SPEED;
-  player.jumpsLeft--;
-}
+  if (
+    (e.code === "KeyW" || e.code === "ArrowUp") &&
+    !e.repeat &&
+    player.jumpsLeft > 0
+  ) {
+    player.vy = -JUMP_SPEED;
+    player.jumpsLeft--;
+  }
 });
 
 document.addEventListener("keyup", (e) => {
@@ -91,37 +96,43 @@ document.addEventListener("keyup", (e) => {
 });
 
 // ------------------------------
+// プレイヤーの射撃アニメーション開始
+// bullet.js の shoot() から呼ぶ
+// ------------------------------
+
+function startShootAnimation() {
+  player.shootTimer = FRAME_TIME * ANIMS.shoot.count;
+  player.shootFired = false;
+
+  player.state = "shoot";
+  player.frameIndex = 0;
+  player.frameTimer = 0;
+}
+
+// ------------------------------
 // プレイヤーを初期状態に戻す
-// ★追加した関数
 // ------------------------------
 
 function resetPlayer() {
-
-  // 位置を初期状態に戻す
   player.x = 80;
   player.y = 20;
 
-  // 移動速度をリセット
   player.vx = 0;
   player.vy = 0;
 
-  // ジャンプ状態をリセット
   player.isGrounded = false;
   player.jumpsLeft = MAX_JUMPS;
 
-  // アニメーションをリセット
   player.state = "idle";
   player.frameIndex = 0;
   player.frameTimer = 0;
+  player.shootTimer = 0;
 
-  // HPと無敵時間をリセット
   player.hp = MAX_HP;
   player.hitTimer = 0;
 
-  // 向きを右に戻す
   player.facing = 1;
 
-  // 押されているキーをリセット
   for (const key in keys) {
     keys[key] = false;
   }
@@ -131,7 +142,6 @@ function resetPlayer() {
 // 床との衝突判定
 // ------------------------------
 
-// 横に動いてブロックと重なったら、横だけ戻す
 function collideX() {
   for (const b of blocksOf()) {
     if (aabb(player, b)) {
@@ -144,7 +154,6 @@ function collideX() {
   }
 }
 
-// 縦に動いてブロックと重なったら、縦だけ戻して、速さを決める
 function collideY() {
   player.isGrounded = false;
 
@@ -184,35 +193,58 @@ function decideState() {
 
 // ------------------------------
 // プレイヤーを動かす
-// （main.js の update から呼ばれる）
 // ------------------------------
 
 function updatePlayer(dt) {
 
   // 横の速さをキーで決める
-player.vx = 0;
+  player.vx = 0;
 
-// 右移動：Dキー または 右矢印
-if (keys["KeyD"] || keys["ArrowRight"]) {
-  player.vx = MOVE_SPEED;
-}
+  if (keys["KeyD"] || keys["ArrowRight"]) {
+    player.vx = MOVE_SPEED;
+  }
 
-// 左移動：Aキー または 左矢印
-if (keys["KeyA"] || keys["ArrowLeft"]) {
-  player.vx = -MOVE_SPEED;
-}
+  if (keys["KeyA"] || keys["ArrowLeft"]) {
+    player.vx = -MOVE_SPEED;
+  }
 
   // 横方向の移動
   player.x = player.x + player.vx * dt;
   collideX();
 
   // 向き：動いているときだけ変える
+ // 射撃中はマウスの左右だけを見る
+if (player.shootTimer > 0) {
+
+  const pcx = player.x + player.w / 2;
+
+  if (mouse.x + camera.x > pcx) {
+    player.facing = 1;
+  } else if (mouse.x + camera.x < pcx) {
+    player.facing = -1;
+  }
+
+} else {
+
+  // 通常時は移動方向を見る
   if (player.vx > 0) {
     player.facing = 1;
   }
 
   if (player.vx < 0) {
     player.facing = -1;
+  }
+}
+
+  // ステージの左右端から出ないようにする
+  if (player.x < 0) {
+    player.x = 0;
+    player.vx = 0;
+  }
+
+  if (player.x + player.w > 1600) {
+    player.x = 1600 - player.w;
+    player.vx = 0;
   }
 
   // 重力による落下
@@ -225,13 +257,12 @@ if (keys["KeyA"] || keys["ArrowLeft"]) {
 
   collideY();
 
-  // 床との衝突判定
-  
+  // 射撃中ならshoot、それ以外は通常状態
+  const newState = player.shootTimer > 0
+    ? "shoot"
+    : decideState();
 
-  // 現在の状態を決める
-  const newState = decideState();
-
-  // 状態が変わったら、コマを最初に戻す
+  // 状態が変わったらコマを最初に戻す
   if (newState !== player.state) {
     player.state = newState;
     player.frameIndex = 0;
@@ -239,83 +270,121 @@ if (keys["KeyA"] || keys["ArrowLeft"]) {
   }
 
   // コマ送り
-  player.frameTimer = player.frameTimer + dt;
+  const anim = ANIMS[player.state];
+
+  player.frameTimer += dt;
 
   if (player.frameTimer >= FRAME_TIME) {
-    player.frameIndex = (player.frameIndex + 1) % ANIMS[player.state].count;
+    player.frameIndex =
+      (player.frameIndex + 1) % anim.count;
+
     player.frameTimer = 0;
   }
 
- 
-  // 当たらない時間（タイマー）
+  // 射撃アニメーションの時間を減らす
+  if (player.shootTimer > 0) {
+    player.shootTimer -= dt;
+
+    if (player.shootTimer < 0) {
+      player.shootTimer = 0;
+    }
+  }
+
+  // 当たらない時間
   if (player.hitTimer > 0) {
-    player.hitTimer = player.hitTimer - dt;
+    player.hitTimer -= dt;
 
     if (player.hitTimer < 0) {
       player.hitTimer = 0;
     }
   }
 
-  // 照準の向き：毎フレーム計算する
+  // 照準の向き
   const pcx = player.x + player.w / 2;
   const pcy = player.y + player.h / 2;
 
   player.aim = Math.atan2(
-  mouse.y - pcy,
-  mouse.x + camera.x - pcx
-);
-
-  
+    mouse.y - pcy,
+    mouse.x + camera.x - pcx
+  );
 }
 
 // ------------------------------
 // プレイヤーを描く
-// （main.js の draw から呼ばれる）
 // ------------------------------
 
 function drawPlayer() {
 
-  // 当たらない時間は、半透明で描く
+  // 当たらない時間は半透明
   if (player.hitTimer > 0) {
     ctx.globalAlpha = 0.4;
   }
 
-  const sx = player.frameIndex * FRAME_SIZE;
-  const sy = ANIMS[player.state].row * FRAME_SIZE;
+  const anim = ANIMS[player.state];
+
+  const frameSize = anim.frameSize;
+
+  const sx = player.frameIndex * frameSize;
+  const sy = anim.row * frameSize;
+
+  // 射撃中だけ別画像を使う
+  const img = player.state === "shoot"
+    ? playerShootImg
+    : playerImg;
 
   ctx.save();
-  ctx.translate(player.x + player.w / 2, player.y + player.h / 2);
+
+  ctx.translate(
+    player.x + player.w / 2,
+    player.y + player.h / 2
+  );
+
   ctx.scale(player.facing, 1);
 
-  ctx.drawImage(
-    playerImg,
-    sx, sy,
-    FRAME_SIZE, FRAME_SIZE,
-    -player.w / 2, -player.h / 2,
-    player.w, player.h
-  );
+  // 表示サイズ
+  const drawW = 48;
+  const drawH = 48;
+
+  ctx.imageSmoothingEnabled = false;
+
+  // 画像が読み込まれてから描く
+  if (img.complete && img.naturalWidth > 0) {
+    ctx.drawImage(
+      img,
+      sx,
+      sy,
+      frameSize,
+      frameSize,
+      -drawW / 2,
+      player.h / 2 - drawH,
+      drawW,
+      drawH
+    );
+  }
 
   ctx.restore();
 
   // 半透明を元に戻す
   ctx.globalAlpha = 1;
-
-  /*
-  ctx.fillStyle = "white";
-  ctx.font = "14px sans-serif";
-  ctx.fillText("vy: " + player.vy.toFixed(1), 10, 20);
-    ctx.fillText("aim = " + Math.round(player.aim * 180 / Math.PI), 10, 80);   // 照準の向き（度）（９-６）
-  ctx.fillText("jumpsLeft: " + player.jumpsLeft, 10, 40);
-  ctx.fillText("state: " + player.state, 10, 60);
-  ctx.fillText("frameIndex: " + player.frameIndex, 10, 80);
-  ctx.fillText("hp = " + player.hp, 10, 100); */
 }
-// 砲身を描く：照準の向きに回して描く（９-６）（★ main.js の draw から呼ばれる）
+
+// ------------------------------
+// 砲身を描く
+// 現在は使用していない
+// ------------------------------
+
 function drawCannon() {
-  ctx.save();                                                       // 道具の今の状態を覚えておく
-  ctx.translate(player.x + player.w / 2, player.y + player.h / 2);  // 原点をキャラの中心へ移す
-  ctx.rotate(player.aim);                                           // 照準の向きだけ回す
+  ctx.save();
+
+  ctx.translate(
+    player.x + player.w / 2,
+    player.y + player.h / 2
+  );
+
+  ctx.rotate(player.aim);
+
   ctx.fillStyle = "#ffd166";
-  ctx.fillRect(0, -3, 28, 6);                                       // 右向き（角度 0）に描く
-  ctx.restore();                                                    // 道具の状態を元に戻す
+  ctx.fillRect(0, -3, 28, 6);
+
+  ctx.restore();
 }

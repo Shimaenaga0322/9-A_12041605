@@ -56,9 +56,9 @@ function drawChasers() {
     ctx.arc(cx, cy, SIGHT, 0, Math.PI * 2);
     ctx.stroke();
     if (c.found) {
-      ctx.fillStyle = "#c084fc";   // 気づいた：紫
+      ctx.fillStyle = "#111a33";   // 気づいた：紫
     } else {
-      ctx.fillStyle = "#64748b";   // 気づいていない：灰色
+      ctx.fillStyle = "#111a33";   // 気づいていない：灰色
     }
     ctx.fillRect(c.x, c.y, c.w, c.h);
   }
